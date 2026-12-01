@@ -78,3 +78,36 @@ npm run dev
   `frontend/src/domain/<模块>.ts`，用于承载业务逻辑。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 灾民安置 · 在住家庭离场流转
+
+灾民安置模块（`affiliate`）下新增独立子域「离场流转」，处理在住家庭的退床、
+核销与场所关闭。它不走通用 `/{module}` 资源路由，接口前缀为 `/api/evacuation`，
+前端入口为侧边栏「离场流转」（`/evacuation`，`EvacuationView.vue`）。
+
+### 办理主线
+
+1. **登记拟撤离**：`POST /api/evacuation/families/{id}/register`，家庭状态
+   `在住 → 拟撤离`，此时床位仍占用，不能发给下一家。
+2. **现场确认退床**：`POST /api/evacuation/exit-confirm`，逐人确认；首人退床
+   自动生成「离场核销单」（`evac_orders`），家庭进入 `撤离中`，全部实际
+   离场后单据 `已核销`、家庭 `已撤离`。
+3. **候补接纳**：`POST /api/evacuation/waitlist/{id}/admit`，只按床位看板里
+   实际「空闲」的床位整户分配；申请撤离但人未离场的床仍是「占用中」，不会被分走。
+4. **返住重分**：`POST /api/evacuation/readmit`，转运失败折返时保留旧离场
+   凭据，旧床若已给下一家则从可用床位另行分配。
+5. **场所关闭**：`transfer-request → transfers/{id}/accept → sites/{id}/close`，
+   仍有未离场/返住人员时必须先落实下一处实际接收场所并取得接收结果。
+
+### 关键规则
+
+- 部分人员离场只释放其本人原占用床位，在场家属保持原入住归属。
+- 同一成员二次离场确认幂等：返回原凭据，不重复释放床位（以 `evac_bed_events`
+  台账里的退床事件作为实际释放床数的唯一计数来源）。
+- 核销单带 `version` 乐观锁：两班次并发提交版本不符会被拒，提示刷新后从安置
+  列表点回原离场记录；`POST /orders/{id}/handoff` 完成换班交接并续办未离场人员。
+- 数据存放在独立的 `evac_*` 表（见 `app/seed.py` 的 `EVAC_TABLES`），不计入
+  20 个通用业务模块；服务逻辑集中在 `app/services/evacuation.py`。
+- 场景测试见 `backend/tests/test_evacuation.py`，覆盖甲乙两家、班次冲突、
+  幂等、返住与场所关闭的完整剧本。
+

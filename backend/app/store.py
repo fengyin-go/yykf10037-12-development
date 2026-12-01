@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.seed import SEED_ROWS
+from app.seed import EVAC_TABLES, SEED_ROWS
 
 
 class Store:
@@ -15,12 +15,26 @@ class Store:
         self._tables: dict[str, list[dict[str, Any]]] = {
             name: [dict(row) for row in rows] for name, rows in SEED_ROWS.items()
         }
+        # 离场流转专用表，独立于 20 个通用业务模块，不参与 module_names/overview 计数。
+        self._evac_tables: dict[str, list[dict[str, Any]]] = {
+            name: [dict(row) for row in rows] for name, rows in EVAC_TABLES.items()
+        }
 
     def module_names(self) -> list[str]:
         return sorted(self._tables)
 
     def rows(self, module: str) -> list[dict[str, Any]]:
         return self._tables.setdefault(module, [])
+
+    def evac_rows(self, table: str) -> list[dict[str, Any]]:
+        """读取离场流转专用表；未知表名返回独立空列表，不污染通用模块表。"""
+        return self._evac_tables.setdefault(table, [])
+
+    def reset_evac_tables(self) -> None:
+        """把离场流转专用表恢复为种子数据，供测试隔离使用。"""
+        self._evac_tables = {
+            name: [dict(row) for row in rows] for name, rows in EVAC_TABLES.items()
+        }
 
     def find(self, module: str, entry_id: int) -> dict[str, Any] | None:
         for row in self.rows(module):
